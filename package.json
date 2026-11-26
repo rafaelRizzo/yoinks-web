@@ -4,10 +4,9 @@
   "description": "web UI for yoinks: yoink any video from YouTube, X, Instagram, Threads & 1800+ sites in your browser.",
   "type": "module",
   "private": true,
-  "engines": {"node": ">=18"},
   "scripts": {
-    "start": "tsx src/server.ts",
-    "dev": "tsx watch src/server.ts",
+    "start": "bun src/server.ts",
+    "dev": "bun --watch src/server.ts",
     "typecheck": "tsc --noEmit"
   },
   "license": "MIT",
@@ -16,7 +15,6 @@
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
-    "tsx": "^4.23.1",
     "typescript": "^7.0.2"
   }
 }
