@@ -95,6 +95,7 @@ type RawFormat = {
   tbr?: number
   filesize?: number
   filesize_approx?: number
+  protocol?: string
 }
 
 export type ProbeResult = {
@@ -153,16 +154,21 @@ export function buildChoices(info: VideoInfo): DownloadChoice[] {
 
   for (const height of heights.slice(0, MAX_VIDEO_CHOICES)) {
     const candidates = videos.filter(f => f.height === height)
-    const best = [...candidates].sort((a, b) => scoreVideo(b) - scoreVideo(a))[0]
+    // QuickTime/Edge play only h264 in mp4: av01/vp9 give audio with no picture
+    const h264 = candidates.filter(f => f.vcodec?.startsWith('avc') && f.protocol?.startsWith('http'))
+    const best = [...(h264.length ? h264 : candidates)].sort((a, b) => scoreVideo(b) - scoreVideo(a))[0]
     const muxed = best.acodec && best.acodec !== 'none'
-    const size = (best.filesize ?? best.filesize_approx ?? 0) + (muxed ? 0 : audioSize ?? 0)
+    // HLS formats report no filesize: estimate from bitrate so the label isn't just the audio size
+    const videoSize = best.filesize ?? best.filesize_approx ?? (best.tbr && info.duration ? (best.tbr * 125 * info.duration) : 0)
+    const size = videoSize + (muxed ? 0 : audioSize ?? 0)
     const sizeLabel = size > 0 ? ` · ~${formatBytes(size)}` : ''
+    const h = `[height=${height}]`
     choices.push({
       kind: 'video',
       label: `${height}p · mp4${sizeLabel}`,
       args: [
         '-f',
-        `bv*[height=${height}]+ba/b[height=${height}]/bv*[height<=${height}]+ba/b`,
+        `bv*${h}[vcodec^=avc1][protocol^=http]+ba[ext=m4a]/bv*${h}[vcodec^=avc1]+ba[ext=m4a]/bv*${h}+ba/b${h}/bv*[height<=${height}]+ba/b`,
         '--merge-output-format',
         'mp4',
       ],
