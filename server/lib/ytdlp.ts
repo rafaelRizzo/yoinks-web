@@ -80,6 +80,7 @@ export type VideoInfo = {
   uploader?: string
   duration?: number
   webpage_url?: string
+  thumbnail?: string
   extractor_key?: string
   formats?: RawFormat[]
 }

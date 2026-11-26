@@ -7,9 +7,15 @@ import {randomUUID} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
 import {buildChoices, download, ensureYtDlp, findFfmpeg, probe, type DownloadChoice} from './lib/ytdlp.js'
 import {detectPlatform, isProbablyUrl} from './lib/platforms.js'
+import {formatBytes, formatSpeed, truncate} from './lib/format.js'
 
-const PORT = Number(process.env.PORT) || 3000
-const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public')
+const c = (code: number) => (t: string) => `\x1b[${code}m${t}\x1b[0m`
+const [dim, red, green, yellow, cyan, bold] = [c(2), c(31), c(32), c(33), c(36), c(1)]
+const stamp = () => dim(new Date().toLocaleTimeString('pt-BR'))
+const log = (tag: string, msg: string) => console.log(`${stamp()} ${tag} ${msg}`)
+
+const PORT = Number(process.env.PORT) || 4747
+const DIST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist')
 const TTL_MS = 30 * 60_000
 
 type Probed = {url: string; infoJsonPath: string; choices: DownloadChoice[]}
@@ -22,14 +28,21 @@ const ready = new Map<string, Ready>()
 let toolsPromise: Promise<{ytdlp: string; ffmpegLocation?: string}> | undefined
 const tools = () =>
   (toolsPromise ??= (async () => ({
-    ytdlp: await ensureYtDlp(m => console.log(m)),
+    ytdlp: await ensureYtDlp(m => log(yellow('setup   '), m)),
     ffmpegLocation: await findFfmpeg(),
   }))().catch(err => {
     toolsPromise = undefined
     throw err
   }))
 
-const MIME: Record<string, string> = {'.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml'}
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json',
+}
 
 function json(res: http.ServerResponse, status: number, body: unknown) {
   res.writeHead(status, {'content-type': 'application/json'})
@@ -58,8 +71,11 @@ async function handleProbe(req: http.IncomingMessage, res: http.ServerResponse) 
     const {url} = await readJson(req)
     if (typeof url !== 'string' || !isProbablyUrl(url)) return json(res, 400, {error: 'Paste a valid http(s) link.'})
     const {ytdlp} = await tools()
+    const started = Date.now()
+    log(cyan('probe   '), dim(truncate(url.trim(), 70)))
     const {info, infoJsonPath} = await probe(ytdlp, url.trim(), ac.signal)
     const choices = buildChoices(info)
+    log(green('probe ok'), `${bold(truncate(info.title, 50))} ${dim(`· ${choices.length} formats · ${Date.now() - started}ms`)}`)
     const id = randomUUID()
     probes.set(id, {url: url.trim(), infoJsonPath, choices})
     expire(probes, id, () => fs.rm(infoJsonPath, {force: true}))
@@ -67,12 +83,16 @@ async function handleProbe(req: http.IncomingMessage, res: http.ServerResponse) 
       id,
       title: info.title,
       uploader: info.uploader,
+      thumbnail: info.thumbnail,
       duration: info.duration,
       platform: detectPlatform(url).label,
       choices: choices.map(({label, kind}) => ({label, kind})),
     })
   } catch (err) {
-    if (!ac.signal.aborted) json(res, 500, {error: err instanceof Error ? err.message : String(err)})
+    if (ac.signal.aborted) return
+    const error = err instanceof Error ? err.message : String(err)
+    log(red('probe err'), error)
+    json(res, 500, {error})
   }
 }
 
@@ -88,20 +108,51 @@ async function handleDownload(url: URL, req: http.IncomingMessage, res: http.Ser
   const ac = new AbortController()
   res.on('close', () => ac.abort())
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yoinks-web-'))
+  const started = Date.now()
+  // shortcut: one in-place progress line, garbled if downloads overlap; fine for single-user local use
+  let lastTick = 0
+  const endLine = () => lastTick && process.stdout.write('\n')
+  log(cyan('yoink   '), choice.label)
   try {
     const {ytdlp, ffmpegLocation} = await tools()
     const file = await download(
       {ytdlp, ffmpegLocation, url: probed.url, infoJsonPath: probed.infoJsonPath, choice, outDir: dir},
-      {onProgress: p => send('progress', p), onProcessing: () => send('processing', {})},
+      {
+        onProgress: p => {
+          send('progress', p)
+          if (Date.now() - lastTick < 250) return
+          lastTick = Date.now()
+          const pct = p.totalBytes ? Math.round((p.downloadedBytes / p.totalBytes) * 100) : 0
+          const filled = Math.round(pct / 5)
+          process.stdout.write(
+            `\r${stamp()} ${yellow('download')} ${'█'.repeat(filled)}${dim('░'.repeat(20 - filled))} ${String(pct).padStart(3)}% ${dim(`${formatBytes(p.downloadedBytes)} · ${formatSpeed(p.speed ?? 0)}`)}\x1b[K`,
+          )
+        },
+        onProcessing: () => {
+          send('processing', {})
+          endLine()
+          lastTick = 0
+          log(yellow('process '), dim('merging / converting…'))
+        },
+      },
       ac.signal,
     )
+    endLine()
+    const {size} = await fs.stat(file)
+    log(green('done    '), `${bold(truncate(path.basename(file), 50))} ${dim(`· ${formatBytes(size)} · ${((Date.now() - started) / 1000).toFixed(1)}s`)}`)
     const token = randomUUID()
     ready.set(token, {file, dir})
     expire(ready, token, () => fs.rm(dir, {recursive: true, force: true}))
     send('done', {token, name: path.basename(file)})
   } catch (err) {
+    endLine()
     await fs.rm(dir, {recursive: true, force: true})
-    if (!ac.signal.aborted) send('error', {message: err instanceof Error ? err.message : String(err)})
+    if (ac.signal.aborted) log(yellow('cancel  '), dim('client left'))
+    else {
+      const message = err instanceof Error ? err.message : String(err)
+      log(red('failed  '), message)
+      send('error', {message})
+    }
   }
   res.end()
 }
@@ -110,6 +161,7 @@ async function handleFile(token: string, res: http.ServerResponse) {
   const item = ready.get(token)
   if (!item) return json(res, 404, {error: 'File expired. Yoink again.'})
   ready.delete(token)
+  log(green('serve   '), dim(path.basename(item.file)))
   const name = path.basename(item.file)
   const {size} = await fs.stat(item.file)
   res.writeHead(200, {
@@ -126,14 +178,15 @@ async function handleFile(token: string, res: http.ServerResponse) {
 }
 
 async function handleStatic(pathname: string, res: http.ServerResponse) {
-  // basename blocks path traversal
-  const name = pathname === '/' ? 'index.html' : path.basename(pathname)
+  // resolve dentro de dist/ e recusa qualquer caminho que escape dela
+  const file = path.join(DIST_DIR, pathname === '/' ? 'index.html' : pathname)
+  if (!file.startsWith(DIST_DIR + path.sep)) return json(res, 404, {error: 'Not found.'})
   try {
-    const body = await fs.readFile(path.join(PUBLIC_DIR, name))
-    res.writeHead(200, {'content-type': MIME[path.extname(name)] ?? 'application/octet-stream'})
+    const body = await fs.readFile(file)
+    res.writeHead(200, {'content-type': MIME[path.extname(file)] ?? 'application/octet-stream'})
     res.end(body)
   } catch {
-    json(res, 404, {error: 'Not found.'})
+    json(res, 404, {error: 'Not found. Run `bun run build` first.'})
   }
 }
 
@@ -156,4 +209,6 @@ const server = http.createServer((req, res) => {
 })
 
 // loopback only: this server runs yt-dlp for whoever can reach it
-server.listen(PORT, '127.0.0.1', () => console.log(`yoinks web: http://localhost:${PORT}`))
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`\n  ${bold('yoinks')} ${dim('web')}\n  ${dim('➜')} ${cyan(`http://localhost:${PORT}`)}\n`)
+})
