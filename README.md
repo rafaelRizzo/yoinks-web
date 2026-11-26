@@ -1,5 +1,21 @@
 # yoinks-web
 
+<p align="center">
+  <img src="assets/screenshot.png" width="800" alt="yoinks-web: cole um link, escolha a resolução ou mp3 e baixe">
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-c6f432?style=flat-square&labelColor=0a0c0f"></a>
+  <img alt="Bun" src="https://img.shields.io/badge/Bun-1.x-fbf0df?style=flat-square&logo=bun&logoColor=white&labelColor=0a0c0f">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=white&labelColor=0a0c0f">
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-646cff?style=flat-square&logo=vite&logoColor=white&labelColor=0a0c0f">
+  <img alt="Tailwind CSS v4" src="https://img.shields.io/badge/Tailwind-v4-38bdf8?style=flat-square&logo=tailwindcss&logoColor=white&labelColor=0a0c0f">
+  <img alt="shadcn/ui" src="https://img.shields.io/badge/shadcn%2Fui-000000?style=flat-square&logo=shadcnui&logoColor=white&labelColor=0a0c0f">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white&labelColor=0a0c0f">
+  <img alt="Powered by yt-dlp" src="https://img.shields.io/badge/powered%20by-yt--dlp-ff0000?style=flat-square&labelColor=0a0c0f">
+  <img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-4ade80?style=flat-square&labelColor=0a0c0f">
+</p>
+
 Web UI para o [yoinks](https://github.com/pablostanley/yoinks) (MIT, de Pablo Stanley). Mesmo motor yt-dlp, navegador no lugar do terminal.
 
 Cole um link, escolha a resolução (ou mp3) e o navegador baixa o arquivo. YouTube, X, Instagram, Threads, TikTok, Reddit, Vimeo e mais de 1.800 sites.
