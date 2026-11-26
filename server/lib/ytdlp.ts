@@ -32,29 +32,35 @@ function commandWorks(cmd: string, args: string[]): Promise<boolean> {
   })
 }
 
-/**
- * Resolve a usable yt-dlp binary: system install first, then a previously
- * downloaded copy, then download the standalone binary from GitHub releases.
- */
-export async function ensureYtDlp(onStatus: (message: string) => void, signal?: AbortSignal): Promise<string> {
-  if (await commandWorks('yt-dlp', ['--version'])) return 'yt-dlp'
-
-  const local = path.join(YOINKS_DIR, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
-  if (await commandWorks(local, ['--version'])) return local
-
-  onStatus('first run: fetching yt-dlp…')
-  await fs.mkdir(YOINKS_DIR, {recursive: true})
-
-  const url = `${RELEASE_BASE}/${ytDlpAssetName()}`
+async function fetchTo(url: string, dest: string, signal?: AbortSignal) {
   const response = await fetch(url, {signal})
   if (!response.ok || !response.body) {
     throw new Error(`Could not download yt-dlp (${response.status}). Check your connection and try again.`)
   }
-
-  const tmp = `${local}.download`
+  const tmp = `${dest}.download`
   await pipeline(Readable.fromWeb(response.body as never), createWriteStream(tmp), {signal})
   await fs.chmod(tmp, 0o755)
-  await fs.rename(tmp, local)
+  await fs.rename(tmp, dest)
+}
+
+/**
+ * Resolve a usable yt-dlp: system install first, then the python zipapp
+ * (starts in ~1s; the PyInstaller binary unpacks itself on every run, ~4s),
+ * then the standalone binary when python 3.10+ is missing.
+ */
+export async function ensureYtDlp(onStatus: (message: string) => void, signal?: AbortSignal): Promise<string> {
+  if (await commandWorks('yt-dlp', ['--version'])) return 'yt-dlp'
+
+  const hasPython =
+    process.platform !== 'win32' && (await commandWorks('python3', ['-c', 'import sys; sys.exit(sys.version_info < (3, 10))']))
+  const zipapp = path.join(YOINKS_DIR, 'yt-dlp-zipapp')
+  const binary = path.join(YOINKS_DIR, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
+  const local = hasPython ? zipapp : binary
+  if (await commandWorks(local, ['--version'])) return local
+
+  onStatus('first run: fetching yt-dlp…')
+  await fs.mkdir(YOINKS_DIR, {recursive: true})
+  await fetchTo(`${RELEASE_BASE}/${hasPython ? 'yt-dlp' : ytDlpAssetName()}`, local, signal)
   return local
 }
 

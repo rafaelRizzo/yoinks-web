@@ -23,6 +23,9 @@ type Ready = {file: string; dir: string}
 
 const probes = new Map<string, Probed>()
 const ready = new Map<string, Ready>()
+// same link again within the TTL: answer instantly instead of re-running yt-dlp
+const probeCache = new Map<string, {payload: unknown; at: number}>()
+const PROBE_CACHE_MS = 20 * 60_000
 
 // binaries resolved once; first call may download yt-dlp
 let toolsPromise: Promise<{ytdlp: string; ffmpegLocation?: string}> | undefined
@@ -70,6 +73,11 @@ async function handleProbe(req: http.IncomingMessage, res: http.ServerResponse) 
   try {
     const {url} = await readJson(req)
     if (typeof url !== 'string' || !isProbablyUrl(url)) return json(res, 400, {error: 'Paste a valid http(s) link.'})
+    const cached = probeCache.get(url.trim())
+    if (cached && Date.now() - cached.at < PROBE_CACHE_MS) {
+      log(green('probe ok'), dim('cached'))
+      return json(res, 200, cached.payload)
+    }
     const {ytdlp} = await tools()
     const started = Date.now()
     log(cyan('probe   '), dim(truncate(url.trim(), 70)))
@@ -79,7 +87,7 @@ async function handleProbe(req: http.IncomingMessage, res: http.ServerResponse) 
     const id = randomUUID()
     probes.set(id, {url: url.trim(), infoJsonPath, choices})
     expire(probes, id, () => fs.rm(infoJsonPath, {force: true}))
-    json(res, 200, {
+    const payload = {
       id,
       title: info.title,
       uploader: info.uploader,
@@ -87,7 +95,9 @@ async function handleProbe(req: http.IncomingMessage, res: http.ServerResponse) 
       duration: info.duration,
       platform: detectPlatform(url).label,
       choices: choices.map(({label, kind}) => ({label, kind})),
-    })
+    }
+    probeCache.set(url.trim(), {payload, at: Date.now()})
+    json(res, 200, payload)
   } catch (err) {
     if (ac.signal.aborted) return
     const error = err instanceof Error ? err.message : String(err)
