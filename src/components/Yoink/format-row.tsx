@@ -13,7 +13,7 @@ export function FormatRow({ label, kind, busy, disabled, pct, progressText, onCl
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "relative h-12 justify-start gap-4 overflow-hidden px-4 disabled:opacity-100",
+        "relative h-12 min-w-0 justify-start gap-3 overflow-hidden px-3 sm:gap-4 sm:px-4 disabled:opacity-100",
         busy && "border-primary",
         disabled && !busy && "opacity-45",
         kind === "audio" && "mt-2",
@@ -22,7 +22,7 @@ export function FormatRow({ label, kind, busy, disabled, pct, progressText, onCl
       {busy && <span className="absolute inset-y-0 left-0 bg-primary/20 transition-[width] duration-300" style={{ width: `${pct}%` }} />}
       <span className="relative w-14 text-left font-mono font-bold">{kind === "audio" ? "áudio" : resolution}</span>
       <span className="relative font-mono text-xs text-muted-foreground">{kind === "audio" ? "mp3" : format}</span>
-      <span className="relative ml-auto font-mono text-xs text-muted-foreground">
+      <span className="relative ml-auto min-w-0 truncate font-mono text-xs text-muted-foreground">
         {busy ? progressText : size.replace("~", "")}
       </span>
       <DownloadIcon className={cn("relative opacity-50", busy && "opacity-0")} />

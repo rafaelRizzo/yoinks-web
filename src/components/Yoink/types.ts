@@ -1,9 +1,9 @@
 // Props dos componentes da tela do yoinks
-import type { DownloadState, Probed } from "@/hooks/use-yoink"
+import type { Job } from "@/hooks/use-yoink"
 
-export type UrlFormProps = { loading: boolean; onSubmit: (url: string) => void }
+export type UrlFormProps = { onSubmit: (url: string) => void }
 
-export type VideoCardProps = { video: Probed; dl: DownloadState | null; onPick: (index: number) => void }
+export type JobItemProps = { job: Job; onPick: (index: number) => void; onRemove: () => void }
 
 export type FormatRowProps = {
   label: string
